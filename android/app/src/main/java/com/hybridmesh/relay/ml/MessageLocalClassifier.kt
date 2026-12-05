@@ -30,6 +30,8 @@ class MessageLocalClassifier internal constructor(
         val keywordHazards: List<String> = emptyList(),
         /** Hazards mentioned only in negated, drill, denied or figurative wording. */
         val keywordSuppressed: List<String> = emptyList(),
+        /** A live traffic mention found by the keyword rules (see [HazardKeywordDetector.Result.traffic]). */
+        val keywordTraffic: Boolean = false,
     )
 
     fun classify(text: String): AdvisoryResult {
@@ -50,6 +52,7 @@ class MessageLocalClassifier internal constructor(
             disclaimer = DISCLAIMER,
             keywordHazards = kw.hazards,
             keywordSuppressed = kw.suppressed,
+            keywordTraffic = kw.traffic,
         )
     }
 

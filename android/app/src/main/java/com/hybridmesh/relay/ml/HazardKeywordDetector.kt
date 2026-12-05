@@ -22,6 +22,8 @@ object HazardKeywordDetector {
         val hazards: List<String> = emptyList(),
         /** Hazards mentioned only in negated, drill, denied or figurative wording. */
         val suppressed: List<String> = emptyList(),
+        /** A live traffic mention: jam, closed road, diversion ("no traffic today" does not count). */
+        val traffic: Boolean = false,
     )
 
     const val UNKNOWN = "unknown_or_insufficient_information"
@@ -205,6 +207,8 @@ object HazardKeywordDetector {
             words(
                 "(?:road|car|bus|train|truck|lorry|bike|motorcycle|scooter|auto|highway|boat|ferry|plane|tractor) " +
                     "(?:accident|crash|collision)",
+                "(?:accident|crash|collision) (?:on|at|near) (?:the )?" +
+                    "(?:highway|road|main road|bridge|flyover|crossing|chowk|junction|expressway|signal)",
                 "train derail(?:ed|ment)?", "derailed", "derailment", "(?:bus|truck|vehicle|car|tractor) overturned",
                 "(?:boat|ferry) capsized", "capsized", "plane crash", "pile-? ?up",
                 "accident (?:ho gaya|hogaya|hua|ho gayi)", "(?:gaadi|gadi|bus|naav|nav|truck) palat$TAIL",
@@ -248,7 +252,31 @@ object HazardKeywordDetector {
         RegexOption.IGNORE_CASE,
     )
 
-    private val traffic = words("traffic police", "alternate route", "diversion", "detour", "road closed", "lane closed")
+    /**
+     * Traffic advisories. "traffic police" alone is not one ("traffic police asked me for money"),
+     * nor is "jam" without a place or verb ("jam and bread") or "jammed" ("signal is jammed").
+     */
+    private val traffic = words(
+        "traffic (?:jam|jams|is heavy|is bad|stuck|block|blocked|congestion|at|near|on|in|towards|till|everywhere)",
+        "(?:heavy|bad|huge|massive) (?:traffic|jam)", "jam (?:near|at|on|in|till|from)", "traffic jam",
+        "(?:road|roads|street|highway|bridge|route|lane|flyover|underpass|chowk|junction|expressway) " +
+            "(?:is |are |has been |have been )?(?:closed|blocked|jammed|shut|band)",
+        "(?:alternate|alternative|other) route", "diversion", "detour", "(?:vehicles?|cars?|buses|trucks|traffic) (?:are |is )?stuck",
+        "jam (?:laga|lagi|lag gaya|lag gayi|lag raha)", "(?:raasta|rasta|sadak|road|marg) band",
+        "(?:chowk|road|sadak|highway|pul|bazaar|market|signal|crossing) (?:pe|par|per|mein|me) (?:bahut |kaafi |bhari )?(?:jam|traffic)",
+        "traffic (?:bahut|zyada|jyada|hai)",
+        "(?:रास्ता|सड़क|मार्ग|रोड|पुल) बंद", "जाम लग$TAIL", "ट्रैफ़िक जाम",
+        "(?:चौक|सड़क|रोड|हाईवे|पुल|बाज़ार|चौराहे|चौराहा) (?:पर|पे|में) (?:बहुत |भारी )?(?:जाम|ट्रैफ़िक|ट्रैफिक)",
+        "(?:ट्रैफ़िक|ट्रैफिक) (?:है|बहुत|जाम)", "भारी (?:जाम|ट्रैफ़िक|ट्रैफिक)",
+    )
+
+    /** Routing wording that keeps the old "traffic routing" hint but is not itself a traffic advisory. */
+    private val routing = words("traffic police", "road closed", "lane closed")
+
+    /** Not negated right before ("no traffic", "no fire") or right after ("aag nahi lagi"). */
+    private fun isLive(clause: Clause, match: MatchResult): Boolean =
+        !negationBefore.containsMatchIn(clause.text.substring(0, match.range.first)) &&
+            !negationAfter.containsMatchIn(clause.text.substring(match.range.last + 1))
 
     private class Clause(val text: String, val drill: Boolean, val denied: Boolean)
 
@@ -273,28 +301,29 @@ object HazardKeywordDetector {
                         "figurative"
                     clause.drill -> "drill"
                     clause.denied -> "denied"
-                    negationBefore.containsMatchIn(clause.text.substring(0, match.range.first)) -> "negated"
-                    negationAfter.containsMatchIn(clause.text.substring(match.range.last + 1)) -> "negated"
+                    !isLive(clause, match) -> "negated"
                     else -> null
                 }
                 if (reason == null) live.putIfAbsent(rule.label, match.value) else ignored.putIfAbsent(rule.label, reason)
             }
         }
 
+        val traffic = clauses(norm).any { clause -> !clause.denied && this.traffic.findAll(clause.text).any { isLive(clause, it) } }
+
         val order = rules.map { it.label }
         val hazards = live.keys.sortedBy(order::indexOf)
         val suppressed = (ignored.keys - live.keys).sortedBy(order::indexOf)
-        if (hazards.isNotEmpty()) return Result(hazards.first(), live.getValue(hazards.first()), hazards, suppressed)
+        if (hazards.isNotEmpty()) return Result(hazards.first(), live.getValue(hazards.first()), hazards, suppressed, traffic)
         if (suppressed.isNotEmpty()) {
             val reasons = suppressed.map(ignored::getValue)
             return when {
-                "drill" in reasons -> Result(NON_DISASTER, "drill", suppressed = suppressed)
-                "negated" in reasons || "denied" in reasons -> Result(UNKNOWN, "negated", suppressed = suppressed)
-                else -> Result(NON_DISASTER, "figure of speech", suppressed = suppressed)
+                "drill" in reasons -> Result(NON_DISASTER, "drill", suppressed = suppressed, traffic = traffic)
+                "negated" in reasons || "denied" in reasons -> Result(UNKNOWN, "negated", suppressed = suppressed, traffic = traffic)
+                else -> Result(NON_DISASTER, "figure of speech", suppressed = suppressed, traffic = traffic)
             }
         }
-        if (sawDrill) return Result(NON_DISASTER, "drill")
-        if (traffic.containsMatchIn(norm)) return Result(NON_DISASTER, "traffic routing")
+        if (sawDrill) return Result(NON_DISASTER, "drill", traffic = traffic)
+        if (traffic || routing.containsMatchIn(norm)) return Result(NON_DISASTER, "traffic routing", traffic = traffic)
         if (norm.contains("help") && norm.contains("school")) return Result(NON_DISASTER, "school help")
         return Result(UNKNOWN, null)
     }

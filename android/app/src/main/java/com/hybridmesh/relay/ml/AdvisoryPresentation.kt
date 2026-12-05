@@ -32,6 +32,8 @@ object AdvisoryPresentation {
         "transport_accident" to "Transport accident-related",
     )
 
+    private const val TRAFFIC_CHIP = "Traffic advisory"
+
     /** At most this many hazard labels on one chip, so it stays one short line. */
     private const val MAX_DISASTER_LABELS = 2
 
@@ -48,17 +50,21 @@ object AdvisoryPresentation {
         isClassifiable(messageType) && !SosPayload.isSos(content)
 
     /**
-     * Chip under an incoming bubble: MU-v1 misuse (after civic refinement), then hazards found
-     * by the keyword rules. DC-T2 is shown only in [detailRows]: on its own it raises false
-     * alarms ("need food and water" -> flood, "ceasefire announced" -> earthquake). Null when
-     * nothing is noteworthy, so ordinary messages show nothing.
+     * Chip under an incoming bubble, most serious first: MU-v1 misuse warning (after civic
+     * refinement), hazards found by the keyword rules, then "Traffic advisory". DC-T2 is shown
+     * only in [detailRows]: on its own it raises false alarms ("need food and water" -> flood,
+     * "ceasefire announced" -> earthquake). Null when nothing is noteworthy, so ordinary
+     * messages show nothing.
      */
     fun chipText(result: MessageLocalClassifier.AdvisoryResult): String? {
         val misuse = MISUSE_CHIP[result.misuseLabel]
         val disasters = result.keywordHazards.distinct().mapNotNull(DISASTER_CHIP::get).take(MAX_DISASTER_LABELS)
-        if (misuse == null && disasters.isEmpty()) return null
-        val parts = listOfNotNull(misuse?.let { "⚠ $it" }) + disasters + "advisory"
-        return parts.joinToString(" · ")
+        val parts = listOfNotNull(misuse?.let { "⚠ $it" }) + disasters
+        return when {
+            result.keywordTraffic -> (parts + TRAFFIC_CHIP).joinToString(" · ")
+            parts.isEmpty() -> null
+            else -> (parts + "advisory").joinToString(" · ")
+        }
     }
 
     /** Full advisory for the long-press dialog, including DC-T3 help topic. */
@@ -67,6 +73,7 @@ object AdvisoryPresentation {
         if (result.misuseRawLabel != result.misuseLabel) add("MU-v1 before civic rules" to humanize(result.misuseRawLabel))
         add("Disaster type (DC-T2)" to humanize(result.disasterTypeDcT2))
         add("Keyword hint" to humanize(result.disasterKeywordHint))
+        if (result.keywordTraffic) add("Traffic (keywords)" to "Yes")
         if (result.keywordHazards.size > 1) add("Keyword hazards" to result.keywordHazards.joinToString(", ", transform = ::humanize))
         if (result.keywordSuppressed.isNotEmpty()) {
             add("Keyword ignored (negated/drill)" to result.keywordSuppressed.joinToString(", ", transform = ::humanize))

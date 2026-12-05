@@ -65,8 +65,10 @@ class HazardAlertsTest {
             "hi", "hello", "good morning", "how are you", "kaise ho", "नमस्ते", "मैं ठीक हूँ",
             // DC-T2 alone says flood / earthquake for these; only keyword hazards make a chip.
             "need food and water", "Need food and water at camp 3", "the boat is in the water", "rice should be soaked in water",
-            "Food and medicine needed at camp 3, two injured", "Bridge closed for inspection; footpath still open until 6pm.",
+            "Food and medicine needed at camp 3, two injured",
         ).forEach { assertNull(it, chip(it)) }
+        // DC-T2 alone says earthquake; the only chip is the traffic one (Part C), with no hazard and no warning.
+        assertEquals("Traffic advisory", chip("Bridge closed for inspection; footpath still open until 6pm."))
     }
 
     /** Flood and earthquake described without the words "flood" / "earthquake". */
