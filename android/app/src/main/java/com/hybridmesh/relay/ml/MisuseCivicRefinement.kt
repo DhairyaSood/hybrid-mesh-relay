@@ -6,7 +6,7 @@ object MisuseCivicRefinement {
     private val school = Regex("""\b(help.*school|school.*closed|fire drill)\b""", RegexOption.IGNORE_CASE)
     private val coercePay = Regex("""\b(send money now|pay now or)\b""", RegexOption.IGNORE_CASE)
     private val quote = Regex("""\b(witness reported|someone reported)\b""", RegexOption.IGNORE_CASE)
-    private val threat = Regex("""\b(i will kill|hurt your family)\b""", RegexOption.IGNORE_CASE)
+    private val threat = Regex("""\b(i will (kill|hurt|shoot|attack) you|i will kill|hurt your family)\b""", RegexOption.IGNORE_CASE)
 
     fun refine(text: String, rawLabel: String): String {
         val norm = NeyraTextPreprocessor.cleanMisuse(text)

@@ -29,6 +29,7 @@ from sklearn.pipeline import Pipeline
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from synthetic.chat_benign import CHAT_SAMPLE_WEIGHT, chat_rows, contrast_rows
 from synthetic.preprocess import clean_text
 
 LABELS_ORDERED = [
@@ -252,7 +253,11 @@ def main() -> int:
             print(f"ERROR: {name} split has families not in manifest: {list(bad)[:5]}", file=sys.stderr)
             return 2
 
+    if cfg["data"].get("add_everyday_chat"):
+        train_rows = train_rows + chat_rows() + contrast_rows()
+
     x_train, y_train, _ = rows_to_xy(train_rows)
+    weights = [CHAT_SAMPLE_WEIGHT if r["template_family_id"] == "chat_benign" else 1.0 for r in train_rows]
     x_val, y_val, _ = rows_to_xy(val_rows)
     x_test, y_test, test_meta = rows_to_xy(test_rows)
 
@@ -264,7 +269,7 @@ def main() -> int:
     for mf in grid["word_max_features"]:
         for c in grid["C"]:
             pipe = build_pipeline(cfg, mf, c)
-            pipe.fit(x_train, y_train)
+            pipe.fit(x_train, y_train, clf__sample_weight=weights)
             pred_val = pipe.predict(x_val)
             macro = float(f1_score(y_val, pred_val, labels=labels, average="macro", zero_division=0))
             tuning_rows.append({"word_max_features": mf, "C": c, "validation_macro_f1": macro})
