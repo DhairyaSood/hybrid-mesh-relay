@@ -7,7 +7,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AdvisoryPresentationTest {
-    private fun result(misuse: String = "benign_emergency_information", raw: String = misuse, disaster: String = "non_disaster") =
+    private fun result(
+        misuse: String = "benign_emergency_information",
+        raw: String = misuse,
+        disaster: String = "non_disaster",
+        keywordHazards: List<String> = emptyList(),
+    ) =
         MessageLocalClassifier.AdvisoryResult(
             disasterTypeDcT2 = disaster,
             disasterKeywordHint = "unknown_or_insufficient_information",
@@ -15,6 +20,7 @@ class AdvisoryPresentationTest {
             misuseLabel = misuse,
             misuseRawLabel = raw,
             disclaimer = MessageLocalClassifier.DISCLAIMER,
+            keywordHazards = keywordHazards,
         )
 
     @Test
@@ -29,13 +35,24 @@ class AdvisoryPresentationTest {
     fun misuseAndDisasterAreCombined() {
         assertEquals(
             "⚠ Possible fraud/impersonation · Flood-related · advisory",
-            AdvisoryPresentation.chipText(result(misuse = "possible_relief_worker_impersonation_or_fraud", disaster = "flood"))
+            AdvisoryPresentation.chipText(result(misuse = "possible_relief_worker_impersonation_or_fraud", keywordHazards = listOf("flood")))
         )
     }
 
     @Test
     fun disasterAloneHasNoWarningSign() {
-        assertEquals("Earthquake-related · advisory", AdvisoryPresentation.chipText(result(disaster = "earthquake")))
+        assertEquals("Earthquake-related · advisory", AdvisoryPresentation.chipText(result(keywordHazards = listOf("earthquake"))))
+    }
+
+    @Test
+    fun dcT2AloneShowsNoHazardChip() {
+        // DC-T2 is shown in the details dialog only; without a keyword hazard there is no chip.
+        assertNull(AdvisoryPresentation.chipText(result(disaster = "flood")))
+        assertNull(AdvisoryPresentation.chipText(result(disaster = "earthquake")))
+        assertEquals(
+            "⚠ Possible fraud/impersonation · advisory",
+            AdvisoryPresentation.chipText(result(misuse = "possible_relief_worker_impersonation_or_fraud", disaster = "flood")),
+        )
     }
 
     @Test

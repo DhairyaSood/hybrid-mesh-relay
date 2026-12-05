@@ -26,6 +26,10 @@ class MessageLocalClassifier internal constructor(
         val misuseLabel: String,
         val misuseRawLabel: String,
         val disclaimer: String,
+        /** Hazards the keyword rules found with a live mention (see [HazardKeywordDetector.Result.hazards]). */
+        val keywordHazards: List<String> = emptyList(),
+        /** Hazards mentioned only in negated, drill, denied or figurative wording. */
+        val keywordSuppressed: List<String> = emptyList(),
     )
 
     fun classify(text: String): AdvisoryResult {
@@ -44,6 +48,8 @@ class MessageLocalClassifier internal constructor(
             misuseLabel = mu,
             misuseRawLabel = rawMu,
             disclaimer = DISCLAIMER,
+            keywordHazards = kw.hazards,
+            keywordSuppressed = kw.suppressed,
         )
     }
 
