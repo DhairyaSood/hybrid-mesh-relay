@@ -17,4 +17,21 @@ python scripts/eval_robustness_suite.py --suite eval_suites/<suite>.jsonl \
 python scripts/summarize_challenge_eval.py outputs/robustness_eval_<run_id>/results.json
 ```
 
+## Extortion test sets (no longer held out)
+
+| Suite | Focus |
+|-------|--------|
+| `extortion_holdout_v1.jsonl` | Extortion around aid, shelter and passage, plus innocent look-alikes; English, Hinglish, Hindi (72 cases) |
+| `extortion_holdout_v2.jsonl` | Same design, new scenarios (72 cases) |
+| `extortion_holdout_v3.jsonl` | Same design, new scenarios (72 cases) |
+
+**None of these three counts as held out for future work.** Sets 1 and 2 were used while
+designing the Android extortion-demand rules (`MisuseCivicRefinement`) and two MU-v1
+retraining attempts, so scores on them are optimistic. Set 3 was written before the rules
+were implemented and scored once, but its failures have now been seen. Write a fresh set
+before measuring any further change.
+
+In the same work, one `civic_emergency_challenge_v2` message (a witness quoting a demand)
+showed the need for the rules' quoted-speech guard.
+
 Labels are **advisory content categories**, not proof of criminality. Classification cannot verify sender identity or whether a message is genuinely government-issued.

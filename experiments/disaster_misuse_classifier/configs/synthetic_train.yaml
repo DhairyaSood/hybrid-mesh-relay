@@ -1,6 +1,7 @@
 random_seed: 42
 
 data:
+  add_everyday_chat: true
   dataset_config: configs/synthetic_dataset.yaml
   train_split: data/synthetic_misuse_10k/splits/train.jsonl
   validation_split: data/synthetic_misuse_10k/splits/validation.jsonl
