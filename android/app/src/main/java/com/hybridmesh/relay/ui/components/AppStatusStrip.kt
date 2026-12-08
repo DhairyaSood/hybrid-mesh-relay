@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hybridmesh.relay.messaging.MessagingManager
+import com.hybridmesh.relay.network.MeshTransportPreferences
 import com.hybridmesh.relay.permissions.PermissionManager
 import com.hybridmesh.relay.ui.theme.RelayAccent
 import com.hybridmesh.relay.ui.theme.RelaySurface
@@ -35,15 +36,17 @@ fun AppStatusStrip() {
     val bleReady = mesh.bleEnabled && "BLE_GATT" in mesh.availableTransports
     val wifiReady = mesh.wifiDirectEnabled && wifiSupported && wifiEnabled && wifiPermissionGranted &&
         "WIFI_DIRECT" in mesh.availableTransports
+    // "LORA" is listed only while the LoRa toggle is on and a NEYRA-LORA bridge is connected.
+    val selection by MeshTransportPreferences.getInstance(context).selection.collectAsStateWithLifecycle()
+    val loraReady = selection.loraEnabled && "LORA" in mesh.availableTransports
     val activeBearers = buildList {
         if (bleReady) add("BLE")
-        if (wifiReady) add("Wi-Fi Direct")
+        if (wifiReady) add("WI-FI DIRECT")
+        if (loraReady) add("LORA")
     }
     val label = when {
-        activeBearers.size == 2 -> "MESH ACTIVE · BLE + WI-FI DIRECT"
-        bleReady -> "MESH ACTIVE · BLE"
-        wifiReady -> "MESH ACTIVE · WI-FI DIRECT"
-        mesh.running && !mesh.bleEnabled && !mesh.wifiDirectEnabled -> "MESH PAUSED · ALL CARRIERS OFF"
+        activeBearers.isNotEmpty() -> "MESH ACTIVE · " + activeBearers.joinToString(" + ")
+        mesh.running && !mesh.bleEnabled && !mesh.wifiDirectEnabled && !selection.loraEnabled -> "MESH PAUSED · ALL CARRIERS OFF"
         mesh.running -> "MESH RUNNING · CONNECTING"
         else -> "MESH STARTING"
     }

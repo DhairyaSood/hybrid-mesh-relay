@@ -27,8 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hybridmesh.relay.ble.BleOperationState
@@ -38,6 +41,7 @@ import com.hybridmesh.relay.messaging.mesh.MeshPeer
 import com.hybridmesh.relay.messaging.mesh.MeshRuntimeSnapshot
 import com.hybridmesh.relay.network.BleRuntimeState
 import com.hybridmesh.relay.network.BluetoothState
+import com.hybridmesh.relay.network.MeshTransportPreferences
 import com.hybridmesh.relay.network.NetworkManager
 import com.hybridmesh.relay.network.NetworkState
 import com.hybridmesh.relay.permissions.PermissionManager
@@ -48,6 +52,7 @@ import com.hybridmesh.relay.ui.theme.RelayBorder
 import com.hybridmesh.relay.ui.theme.RelayNode
 import com.hybridmesh.relay.ui.theme.RelaySurface
 import com.hybridmesh.relay.ui.theme.RelayTextMuted
+import com.hybridmesh.relay.ui.theme.RelayWarning
 import com.hybridmesh.relay.ui.theme.TechnicalTextStyle
 import com.hybridmesh.relay.ui.components.NodeIdText
 import kotlin.math.cos
@@ -64,6 +69,11 @@ fun HomeScreen(onNetworkClick: () -> Unit) {
     val wifiEnabled = rememberWifiEnabled()
     val wifiSupported = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_DIRECT)
     val wifiPermissionGranted = PermissionManager.wifiDirectPermissionGranted(context)
+    // Same rule as the Profile screen: "LORA" is listed only while the toggle is on and a
+    // NEYRA-LORA bridge is connected to this phone. The bridge is deliberately not a mesh peer.
+    val transportSelection by MeshTransportPreferences.getInstance(context).selection.collectAsStateWithLifecycle()
+    val loraEnabled = transportSelection.loraEnabled
+    val loraConnected = loraEnabled && "LORA" in mesh.availableTransports
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(RelayBackground),
@@ -85,11 +95,13 @@ fun HomeScreen(onNetworkClick: () -> Unit) {
                 wifiEnabled = wifiEnabled,
                 wifiSupported = wifiSupported,
                 wifiPermissionGranted = wifiPermissionGranted,
+                loraEnabled = loraEnabled,
+                loraConnected = loraConnected,
                 onClick = onNetworkClick
             )
         }
         item { InternetStatusCard(isAvailable = networkState.internetAvailable, onClick = onNetworkClick) }
-        item { MeshPreview(peers) }
+        item { MeshPreview(peers, loraConnected) }
     }
 }
 
@@ -101,6 +113,8 @@ private fun MeshStatusCard(
     wifiEnabled: Boolean,
     wifiSupported: Boolean,
     wifiPermissionGranted: Boolean,
+    loraEnabled: Boolean,
+    loraConnected: Boolean,
     onClick: () -> Unit
 ) {
     val bleReady = state.bleEnabled && state.bleSupported && state.permissionsGranted &&
@@ -108,9 +122,13 @@ private fun MeshStatusCard(
     val wifiReady = mesh.wifiDirectEnabled && wifiSupported && wifiEnabled && wifiPermissionGranted &&
         (mesh.wifiDirectDiscoveryActive || mesh.connectedWifiPeers > 0)
     val headline = when {
+        bleReady && wifiReady && loraConnected -> "Nearby mesh active over both transports + LoRa bridge"
         bleReady && wifiReady -> "Nearby mesh active over both transports"
+        wifiReady && loraConnected -> "Nearby mesh active over Wi-Fi Direct + LoRa bridge"
+        bleReady && loraConnected -> "Nearby mesh active over Bluetooth LE + LoRa bridge"
         wifiReady -> "Nearby mesh active over Wi-Fi Direct"
         bleReady -> "Nearby mesh active over Bluetooth LE"
+        loraConnected -> "Mesh active over LoRa bridge only"
         mesh.running -> "Mesh service running · transports starting"
         else -> "Mesh service starting"
     }
@@ -129,6 +147,7 @@ private fun MeshStatusCard(
         Text(headline, style = MaterialTheme.typography.titleMedium)
         TransportStatusLine("Bluetooth LE", bleStatus(state), bleReady)
         TransportStatusLine("Wi-Fi Direct", wifiStatus(mesh.wifiDirectEnabled, wifiEnabled, wifiSupported, wifiPermissionGranted, mesh), wifiReady)
+        TransportStatusLine("LoRa bridge", loraStatus(loraEnabled, loraConnected), loraConnected)
         Text("$peerCount nearby node${if (peerCount == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = RelayTextMuted)
         Text("Tap for network details", style = TechnicalTextStyle, color = RelayTextMuted)
     }
@@ -164,6 +183,13 @@ private fun wifiStatus(appEnabled: Boolean, enabled: Boolean, supported: Boolean
     else -> "Starting"
 }
 
+/** Same three states as the LoRa bridge switch on the Profile screen. */
+private fun loraStatus(enabled: Boolean, connected: Boolean): String = when {
+    !enabled -> "Off"
+    connected -> "Connected"
+    else -> "Searching"
+}
+
 @Composable
 private fun InternetStatusCard(isAvailable: Boolean, onClick: () -> Unit) {
     Column(
@@ -179,7 +205,7 @@ private fun InternetStatusCard(isAvailable: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MeshPreview(peers: List<MeshPeer>) {
+private fun MeshPreview(peers: List<MeshPeer>, loraBridgeConnected: Boolean) {
     val transition = rememberInfiniteTransition(label = "meshPulse")
     val pulse by transition.animateFloat(
         initialValue = 0.35f,
@@ -191,6 +217,8 @@ private fun MeshPreview(peers: List<MeshPeer>) {
     val wifiOnly = peers.count { it.bleAddress.isNullOrBlank() && !it.wifiHost.isNullOrBlank() }
     val both = peers.count { !it.bleAddress.isNullOrBlank() && !it.wifiHost.isNullOrBlank() }
     val visiblePeers = peers.sortedByDescending { it.lastSeen }.take(8)
+    val textMeasurer = rememberTextMeasurer()
+    val bridgeLabelStyle = TechnicalTextStyle.copy(color = RelayWarning)
 
     Column(
         Modifier.fillMaxWidth().background(RelaySurface, MaterialTheme.shapes.large)
@@ -215,14 +243,41 @@ private fun MeshPreview(peers: List<MeshPeer>) {
                     drawCircle(color = if (hasWifi && !hasBle) RelayAccent else RelayNode, radius = 7.dp.toPx(), center = node)
                     if (hasWifi && hasBle) drawCircle(color = RelayAccent, radius = 9.dp.toPx(), center = node, style = Stroke(width = 2.dp.toPx()))
                 }
+                if (loraBridgeConnected) {
+                    // The bridge is not a phone: amber diamond, solid line, outside the phone ring.
+                    // 22.5 degrees right of the top is the widest gap between the slots that
+                    // 1 to 8 phone nodes can take, so neither the diamond nor its line touches one.
+                    val angle = -Math.PI / 2.0 + Math.PI / 8.0
+                    val radius = minOf(size.width, size.height) * 0.44f
+                    val bridge = Offset(center.x + radius * cos(angle).toFloat(), center.y + radius * sin(angle).toFloat())
+                    drawLine(color = RelayWarning.copy(alpha = 0.8f), start = center, end = bridge, strokeWidth = 2.dp.toPx())
+                    val half = 8.dp.toPx()
+                    drawPath(
+                        Path().apply {
+                            moveTo(bridge.x, bridge.y - half)
+                            lineTo(bridge.x + half, bridge.y)
+                            lineTo(bridge.x, bridge.y + half)
+                            lineTo(bridge.x - half, bridge.y)
+                            close()
+                        },
+                        color = RelayWarning
+                    )
+                    val label = textMeasurer.measure("LoRa bridge", bridgeLabelStyle)
+                    val labelX = (bridge.x + half + 6.dp.toPx()).coerceAtMost(size.width - label.size.width).coerceAtLeast(0f)
+                    drawText(label, topLeft = Offset(labelX, bridge.y - label.size.height / 2f))
+                }
                 drawCircle(color = RelayAccent.copy(alpha = pulse), radius = 12.dp.toPx(), center = center)
             }
             Text("YOU", Modifier.align(Alignment.Center), color = RelayBackground, style = TechnicalTextStyle)
-            if (peers.isEmpty()) {
+            if (peers.isEmpty() && !loraBridgeConnected) {
                 Text("No nearby nodes", Modifier.align(Alignment.BottomCenter), color = RelayTextMuted, style = MaterialTheme.typography.bodySmall)
             }
         }
         Text("${peers.size} nearby node${if (peers.size == 1) "" else "s"}", color = RelayTextMuted, style = MaterialTheme.typography.bodySmall)
         Text("$bleOnly via Bluetooth LE · $wifiOnly via Wi-Fi Direct · $both via both", color = RelayTextMuted, style = MaterialTheme.typography.bodySmall)
+        if (loraBridgeConnected) {
+            Text("LoRa bridge: connected", color = RelayWarning, style = MaterialTheme.typography.bodySmall)
+            Text("Shows this phone's own bridge only, not the far side of the LoRa link.", color = RelayTextMuted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
